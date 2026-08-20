@@ -41,6 +41,13 @@ class Config:
     atr_sl_mult: float
     atr_tp_mult: float
 
+    ema_trend_period: int
+    swing_lookback: int
+    fib_tolerance_atr_mult: float
+    volume_lookback: int
+    min_relative_volume: float
+    score_threshold: int
+
     risk_per_trade_pct: float
     max_leverage: int
     max_daily_loss_pct: float
@@ -81,6 +88,12 @@ def load_config() -> Config:
         atr_period=_int("ATR_PERIOD", 14),
         atr_sl_mult=_float("ATR_SL_MULT", 1.5),
         atr_tp_mult=_float("ATR_TP_MULT", 3.0),
+        ema_trend_period=_int("EMA_TREND_PERIOD", 50),
+        swing_lookback=_int("SWING_LOOKBACK", 50),
+        fib_tolerance_atr_mult=_float("FIB_TOLERANCE_ATR_MULT", 1.0),
+        volume_lookback=_int("VOLUME_LOOKBACK", 20),
+        min_relative_volume=_float("MIN_RELATIVE_VOLUME", 1.0),
+        score_threshold=_int("SCORE_THRESHOLD", 50),
         risk_per_trade_pct=_float("RISK_PER_TRADE_PCT", 1.0),
         max_leverage=_int("MAX_LEVERAGE", 5),
         max_daily_loss_pct=_float("MAX_DAILY_LOSS_PCT", 3.0),

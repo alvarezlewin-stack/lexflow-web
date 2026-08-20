@@ -49,11 +49,17 @@ def run_backtest(
     atr_period: int = 14,
     atr_sl_mult: float = 1.5,
     atr_tp_mult: float = 3.0,
+    ema_trend_period: int = 50,
+    swing_lookback: int = 50,
+    fib_tolerance_atr_mult: float = 1.0,
+    volume_lookback: int = 20,
+    min_relative_volume: float = 1.0,
+    score_threshold: int = 50,
     fee_pct: float = 0.04,
 ) -> dict:
     trades = []
     open_trade: Signal | None = None
-    min_bars = max(ema_slow, rsi_period, atr_period) + 2
+    min_bars = max(ema_slow, rsi_period, atr_period, ema_trend_period, swing_lookback) + 5
 
     for i in range(min_bars, len(df)):
         window = df.iloc[: i + 1]
@@ -77,12 +83,18 @@ def run_backtest(
                     if open_trade.side == "LONG"
                     else (open_trade.entry_price - exit_price) / open_trade.entry_price
                 ) * 100 - (2 * fee_pct)
-                trades.append({"side": open_trade.side, "result": "TP" if hit_tp else "SL", "pnl_pct": pnl_pct})
+                trades.append({
+                    "side": open_trade.side, "result": "TP" if hit_tp else "SL",
+                    "pnl_pct": pnl_pct, "score": open_trade.score,
+                })
                 open_trade = None
             continue
 
         signal = generate_signal(
-            window, ema_fast, ema_slow, rsi_period, rsi_min, rsi_max, atr_period, atr_sl_mult, atr_tp_mult
+            window, ema_fast, ema_slow, rsi_period, rsi_min, rsi_max, atr_period, atr_sl_mult, atr_tp_mult,
+            ema_trend_period=ema_trend_period, swing_lookback=swing_lookback,
+            fib_tolerance_atr_mult=fib_tolerance_atr_mult, volume_lookback=volume_lookback,
+            min_relative_volume=min_relative_volume, score_threshold=score_threshold,
         )
         if signal is not None:
             open_trade = signal
@@ -91,13 +103,34 @@ def run_backtest(
     losses = [t for t in trades if t["pnl_pct"] <= 0]
     total_pnl_pct = sum(t["pnl_pct"] for t in trades)
 
+    gross_win = sum(t["pnl_pct"] for t in wins)
+    gross_loss = abs(sum(t["pnl_pct"] for t in losses))
+    profit_factor = (gross_win / gross_loss) if gross_loss > 0 else float("inf") if gross_win > 0 else 0.0
+    avg_win = (gross_win / len(wins)) if wins else 0.0
+    avg_loss = (gross_loss / len(losses)) if losses else 0.0
+    win_rate = (len(wins) / len(trades)) if trades else 0.0
+    expectancy_pct = (win_rate * avg_win) - ((1 - win_rate) * avg_loss)
+
+    equity = 0.0
+    peak = 0.0
+    max_drawdown_pct = 0.0
+    for t in trades:
+        equity += t["pnl_pct"]
+        peak = max(peak, equity)
+        max_drawdown_pct = max(max_drawdown_pct, peak - equity)
+
     return {
         "total_trades": len(trades),
         "wins": len(wins),
         "losses": len(losses),
-        "win_rate_pct": (len(wins) / len(trades) * 100) if trades else 0.0,
+        "win_rate_pct": win_rate * 100,
         "total_pnl_pct": total_pnl_pct,
         "avg_pnl_pct": (total_pnl_pct / len(trades)) if trades else 0.0,
+        "profit_factor": profit_factor,
+        "expectancy_pct": expectancy_pct,
+        "avg_win_pct": avg_win,
+        "avg_loss_pct": avg_loss,
+        "max_drawdown_pct": max_drawdown_pct,
         "trades": trades,
     }
 
@@ -115,6 +148,12 @@ def main() -> None:
     parser.add_argument("--atr-period", type=int, default=14)
     parser.add_argument("--atr-sl-mult", type=float, default=1.5)
     parser.add_argument("--atr-tp-mult", type=float, default=3.0)
+    parser.add_argument("--ema-trend-period", type=int, default=50)
+    parser.add_argument("--swing-lookback", type=int, default=50)
+    parser.add_argument("--fib-tolerance-atr-mult", type=float, default=1.0)
+    parser.add_argument("--volume-lookback", type=int, default=20)
+    parser.add_argument("--min-relative-volume", type=float, default=1.0)
+    parser.add_argument("--score-threshold", type=int, default=50)
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -129,18 +168,29 @@ def main() -> None:
         atr_period=args.atr_period,
         atr_sl_mult=args.atr_sl_mult,
         atr_tp_mult=args.atr_tp_mult,
+        ema_trend_period=args.ema_trend_period,
+        swing_lookback=args.swing_lookback,
+        fib_tolerance_atr_mult=args.fib_tolerance_atr_mult,
+        volume_lookback=args.volume_lookback,
+        min_relative_volume=args.min_relative_volume,
+        score_threshold=args.score_threshold,
     )
 
     print(f"Símbolo: {args.symbol} | Timeframe: {args.interval} | Velas: {len(df)} | "
-          f"SL={args.atr_sl_mult}x ATR | TP={args.atr_tp_mult}x ATR")
+          f"SL={args.atr_sl_mult}x ATR | TP={args.atr_tp_mult}x ATR | SCORE mínimo={args.score_threshold}")
     print(f"Operaciones totales: {result['total_trades']}")
     print(f"Ganadoras / Perdedoras: {result['wins']} / {result['losses']}")
     print(f"Win rate: {result['win_rate_pct']:.1f}%")
+    print(f"Profit factor: {result['profit_factor']:.2f}")
+    print(f"Expectancy por operación: {result['expectancy_pct']:.2f}%")
+    print(f"Ganancia media: {result['avg_win_pct']:.2f}% | Pérdida media: {result['avg_loss_pct']:.2f}%")
+    print(f"Máximo drawdown (equity curve en %): {result['max_drawdown_pct']:.2f}%")
     print(f"PnL acumulado: {result['total_pnl_pct']:.2f}%")
     print(f"PnL promedio por operación: {result['avg_pnl_pct']:.2f}%")
     print(
         "\nNota: esto es una simulación simplificada (sin slippage real, sin liquidaciones "
-        "por apalancamiento). Resultados pasados no garantizan resultados futuros."
+        "por apalancamiento, sin funding). Resultados pasados no garantizan resultados futuros. "
+        "El SCORE es una cuenta transparente de confirmaciones cumplidas, no una probabilidad calibrada."
     )
 
 

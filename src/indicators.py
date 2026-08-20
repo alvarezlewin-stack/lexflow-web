@@ -41,6 +41,14 @@ def atr(df: pd.DataFrame, period: int) -> pd.Series:
     return tr.ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
 
 
+def macd_histogram(series: pd.Series, fast: int = 12, slow: int = 26, signal: int = 9) -> pd.Series:
+    """Histograma MACD = (EMA_fast - EMA_slow) - EMA_signal(EMA_fast - EMA_slow).
+    Positivo = momentum alcista ganando fuerza; negativo = momentum bajista."""
+    macd_line = ema(series, fast) - ema(series, slow)
+    signal_line = ema(macd_line, signal)
+    return macd_line - signal_line
+
+
 def add_indicators(df: pd.DataFrame, ema_fast: int, ema_slow: int, rsi_period: int, atr_period: int) -> pd.DataFrame:
     out = df.copy()
     out["ema_fast"] = ema(out["close"], ema_fast)

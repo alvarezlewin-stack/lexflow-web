@@ -105,7 +105,10 @@ class TradingBot:
             logger.info("Ya hay una posición abierta en %s, no se buscan nuevas señales.", cfg.symbol)
             return
 
-        klines = self.client.get_klines(cfg.symbol, cfg.timeframe, limit=max(200, cfg.ema_slow * 3))
+        klines = self.client.get_klines(
+            cfg.symbol, cfg.timeframe,
+            limit=max(400, cfg.ema_trend_period * 8, cfg.swing_lookback * 2),
+        )
         signal = generate_signal(
             klines,
             ema_fast=cfg.ema_fast,
@@ -116,6 +119,12 @@ class TradingBot:
             atr_period=cfg.atr_period,
             atr_sl_mult=cfg.atr_sl_mult,
             atr_tp_mult=cfg.atr_tp_mult,
+            ema_trend_period=cfg.ema_trend_period,
+            swing_lookback=cfg.swing_lookback,
+            fib_tolerance_atr_mult=cfg.fib_tolerance_atr_mult,
+            volume_lookback=cfg.volume_lookback,
+            min_relative_volume=cfg.min_relative_volume,
+            score_threshold=cfg.score_threshold,
         )
 
         if signal is None:
@@ -131,11 +140,12 @@ class TradingBot:
             max_leverage=cfg.max_leverage,
         )
 
+        reasons_text = "; ".join(signal.reasons) if signal.reasons else "solo disparador base (sin confirmaciones extra)"
         msg = (
-            f"Señal {signal.side} en {cfg.symbol}: entrada={signal.entry_price:.2f} "
-            f"SL={signal.stop_loss:.2f} TP={signal.take_profit:.2f} "
-            f"qty={sizing.quantity} leverage={sizing.leverage}x "
-            f"riesgo=${sizing.risk_amount:.2f}"
+            f"Señal {signal.side} en {cfg.symbol} | SCORE={signal.score}/100\n"
+            f"entrada={signal.entry_price:.2f} SL={signal.stop_loss:.2f} TP={signal.take_profit:.2f}\n"
+            f"qty={sizing.quantity} leverage={sizing.leverage}x riesgo=${sizing.risk_amount:.2f}\n"
+            f"Confirmaciones: {reasons_text}"
         )
         logger.info(msg)
         self.notifier.send(msg)
