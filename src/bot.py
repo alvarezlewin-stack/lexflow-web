@@ -31,6 +31,7 @@ class TradingBot:
         self.client = FuturesClient(config.api_key, config.api_secret, config.testnet)
         self.notifier = TelegramNotifier(config.telegram_bot_token, config.telegram_chat_id)
         self.loss_guard = DailyLossGuard(config.max_daily_loss_pct)
+        self._telegram_offset: int | None = None
 
         mode = "DRY-RUN (simulado)" if config.dry_run else "REAL"
         network = "TESTNET" if config.testnet else "MAINNET"
@@ -46,6 +47,47 @@ class TradingBot:
         if self.config.dry_run:
             return False
         return self.client.get_open_position(self.config.symbol) is not None
+
+    def _check_telegram_commands(self) -> None:
+        texts, self._telegram_offset = self.notifier.get_commands(self._telegram_offset)
+        for text in texts:
+            if text.lower().startswith("/status"):
+                self.notifier.send(self._build_status_report())
+
+    def _build_status_report(self) -> str:
+        cfg = self.config
+        mode = "DRY-RUN (simulado)" if cfg.dry_run else "REAL"
+        network = "TESTNET" if cfg.testnet else "MAINNET"
+
+        if cfg.dry_run:
+            return (
+                f"📊 Estado del bot\n"
+                f"Modo: {mode} | Red: {network} | Símbolo: {cfg.symbol}\n"
+                f"En DRY_RUN no hay balance ni posiciones reales para reportar."
+            )
+
+        balance = self.client.get_available_balance()
+        position = self.client.get_open_position(cfg.symbol)
+        start_balance = self.loss_guard.start_balance
+        daily_pnl = (balance - start_balance) if start_balance else 0.0
+
+        lines = [
+            "📊 Estado del bot",
+            f"Modo: {mode} | Red: {network} | Símbolo: {cfg.symbol}",
+            f"Balance disponible: ${balance:.2f} USDT",
+            f"Resultado del día: ${daily_pnl:+.2f} USDT",
+            f"Freno diario: {'ACTIVADO ⛔' if self.loss_guard.halted else 'OK ✅'}",
+        ]
+
+        if position:
+            lines.append(
+                f"Posición abierta: {position['positionAmt']} {cfg.symbol} @ "
+                f"{position['entryPrice']} | PnL no realizado: ${float(position['unRealizedProfit']):+.2f}"
+            )
+        else:
+            lines.append("Sin posición abierta.")
+
+        return "\n".join(lines)
 
     def run_once(self) -> None:
         cfg = self.config
@@ -122,6 +164,7 @@ class TradingBot:
     def run_forever(self) -> None:
         while True:
             try:
+                self._check_telegram_commands()
                 self.run_once()
             except Exception as exc:  # noqa: BLE001 - el bot no debe morir por un error puntual de red/API
                 logger.exception("Error en el ciclo del bot: %s", exc)

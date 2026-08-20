@@ -90,3 +90,7 @@ class DailyLossGuard:
     @property
     def halted(self) -> bool:
         return self._halted
+
+    @property
+    def start_balance(self) -> float | None:
+        return self._start_balance
