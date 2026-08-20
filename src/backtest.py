@@ -107,13 +107,32 @@ def main() -> None:
     parser.add_argument("--symbol", default="BTCUSDT")
     parser.add_argument("--interval", default="15m")
     parser.add_argument("--limit", type=int, default=1000)
+    parser.add_argument("--ema-fast", type=int, default=9)
+    parser.add_argument("--ema-slow", type=int, default=21)
+    parser.add_argument("--rsi-period", type=int, default=14)
+    parser.add_argument("--rsi-min", type=float, default=45)
+    parser.add_argument("--rsi-max", type=float, default=65)
+    parser.add_argument("--atr-period", type=int, default=14)
+    parser.add_argument("--atr-sl-mult", type=float, default=1.5)
+    parser.add_argument("--atr-tp-mult", type=float, default=3.0)
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     df = fetch_public_klines(args.symbol, args.interval, args.limit)
-    result = run_backtest(df)
+    result = run_backtest(
+        df,
+        ema_fast=args.ema_fast,
+        ema_slow=args.ema_slow,
+        rsi_period=args.rsi_period,
+        rsi_min=args.rsi_min,
+        rsi_max=args.rsi_max,
+        atr_period=args.atr_period,
+        atr_sl_mult=args.atr_sl_mult,
+        atr_tp_mult=args.atr_tp_mult,
+    )
 
-    print(f"Símbolo: {args.symbol} | Timeframe: {args.interval} | Velas: {len(df)}")
+    print(f"Símbolo: {args.symbol} | Timeframe: {args.interval} | Velas: {len(df)} | "
+          f"SL={args.atr_sl_mult}x ATR | TP={args.atr_tp_mult}x ATR")
     print(f"Operaciones totales: {result['total_trades']}")
     print(f"Ganadoras / Perdedoras: {result['wins']} / {result['losses']}")
     print(f"Win rate: {result['win_rate_pct']:.1f}%")
